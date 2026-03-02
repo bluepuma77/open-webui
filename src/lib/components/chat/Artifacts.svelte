@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { onMount, getContext, createEventDispatcher } from 'svelte';
+	import { onMount, onDestroy, getContext, createEventDispatcher } from 'svelte';
 	const i18n = getContext('i18n');
 	const dispatch = createEventDispatcher();
 
@@ -16,6 +16,8 @@
 
 	import XMark from '../icons/XMark.svelte';
 	import ArrowsPointingOut from '../icons/ArrowsPointingOut.svelte';
+	import ArrowsPointingOutBorder from '../icons/ArrowsPointingOutBorder.svelte';
+	import ArrowsPointingInBorder from '../icons/ArrowsPointingInBorder.svelte';
 	import Tooltip from '../common/Tooltip.svelte';
 	import SvgPanZoom from '../common/SVGPanZoom.svelte';
 	import ArrowLeft from '../icons/ArrowLeft.svelte';
@@ -27,7 +29,11 @@
 	let selectedContentIdx = 0;
 
 	let copied = false;
+	let fullWindow = false;
 	let iframeElement: HTMLIFrameElement;
+	let containerElement: HTMLDivElement;
+	let originalParent: HTMLElement | null = null;
+	let originalNextSibling: Node | null = null;
 
 	function navigateContent(direction: 'prev' | 'next') {
 		selectedContentIdx =
@@ -65,6 +71,28 @@
 				event.preventDefault();
 			});
 		});
+	};
+
+	const toggleFullWindow = () => {
+		fullWindow = !fullWindow;
+
+		if (fullWindow) {
+			// Save original DOM position and move to body to escape stacking context
+			originalParent = containerElement.parentElement;
+			originalNextSibling = containerElement.nextSibling;
+			document.body.appendChild(containerElement);
+		} else if (originalParent) {
+			// Restore to original DOM position
+			originalParent.insertBefore(containerElement, originalNextSibling);
+			originalParent = null;
+			originalNextSibling = null;
+		}
+	};
+
+	const handleKeydown = (e: KeyboardEvent) => {
+		if (e.key === 'Escape' && fullWindow) {
+			toggleFullWindow();
+		}
 	};
 
 	const showFullScreen = () => {
@@ -109,10 +137,22 @@
 			selectedContentIdx = contents ? contents.length - 1 : 0;
 		});
 	});
+
+	onDestroy(() => {
+		// If destroyed while in full-window, restore element to original parent
+		if (fullWindow && originalParent && containerElement) {
+			originalParent.insertBefore(containerElement, originalNextSibling);
+		}
+	});
 </script>
 
+<svelte:window on:keydown={handleKeydown} />
+
 <div
-	class=" w-full h-full relative flex flex-col bg-white dark:bg-gray-850"
+	bind:this={containerElement}
+	class="{fullWindow
+		? 'fixed inset-0 z-[9999]'
+		: 'w-full h-full relative'} flex flex-col bg-white dark:bg-gray-850"
 	id="artifacts-container"
 >
 	<div class="w-full h-full flex flex-col flex-1 relative">
@@ -197,6 +237,23 @@
 						</Tooltip>
 
 						{#if contents[selectedContentIdx].type === 'iframe'}
+							<Tooltip
+								content={$i18n.t(
+									fullWindow ? 'Exit full window' : 'Open in full window'
+								)}
+							>
+								<button
+									class=" bg-none border-none text-xs bg-gray-50 hover:bg-gray-100 dark:bg-gray-850 dark:hover:bg-gray-800 transition rounded-md p-0.5"
+									on:click={toggleFullWindow}
+								>
+									{#if fullWindow}
+										<ArrowsPointingInBorder className="size-3.5" />
+									{:else}
+										<ArrowsPointingOutBorder className="size-3.5" />
+									{/if}
+								</button>
+							</Tooltip>
+
 							<Tooltip content={$i18n.t('Open in full screen')}>
 								<button
 									class=" bg-none border-none text-xs bg-gray-50 hover:bg-gray-100 dark:bg-gray-850 dark:hover:bg-gray-800 transition rounded-md p-0.5"
